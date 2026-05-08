@@ -4,12 +4,14 @@ A free, open-source drag-and-drop floor plan builder that generates [IMDF](https
 
 ## Features
 
-- Drag & drop rooms (office, workspace, restroom, kitchen, walkway, stairs, elevator, etc.) onto a visual canvas
-- Resize and reposition rooms with handles
-- Multi-building and multi-floor support
-- Exports valid IMDF ZIP files containing all 5 required GeoJSON files
-- Converts canvas positions to real geographic coordinates
-- Zero backend — runs entirely in the browser
+- **Rooms & Units**: Drag & drop rooms (office, workspace, restroom, kitchen, walkway, stairs, elevator, etc.) onto a visual canvas
+- **Fixtures**: Add furniture and décor (desks, tables, plants, chairs, sofas) with preset polygon templates
+- **Sections**: Define zones and areas with rectangular or custom shapes
+- **Full Editing**: Resize and reposition all items with interactive handles (fixtures are move-only to preserve shape)
+- **Multi-building & Multi-floor**: Support for buildings with multiple floors and complex layouts
+- **Valid IMDF Export**: Generates IMDF ZIP files compatible with Microsoft Places (unit.geojson, fixture.geojson, section.geojson, etc.)
+- **Georeferencing**: Converts canvas positions to real geographic coordinates
+- **Zero Backend**: Runs entirely in the browser; no server required
 
 ## Quick Start (Local)
 
@@ -81,17 +83,41 @@ Share this URL with anyone who needs to create IMDF files.
 - Ordinals must match the `SortOrder` value configured in Microsoft Places
 
 ### Step 2: Floor Editor
-- **Drag** room types from the left palette onto the canvas
-- **Click** a room to select it
-- **Drag** a selected room to reposition it
-- **Drag the handles** on edges/corners to resize
+
+The left palette is organized into three sections:
+
+#### Rooms
+- **Drag** room types (office, workspace, restroom, kitchen, etc.) onto the canvas
+- These export to `unit.geojson` as interior spaces
+
+#### Furniture  
+- **Drag** fixture types (desk, table, plant, chair, sofa) onto the canvas
+- Fixtures use preset polygon templates and are **move-only** (cannot be resized; drag handles disabled)
+- These export to `fixture.geojson` with polygon geometry based on the selected template
+- Template options: rectangle, triangle, circle, hexagon
+
+#### Sections
+- **Drag** sections onto the canvas to define areas or zones
+- These export to `section.geojson` (only included in ZIP if sections exist)
+- Sections support full resizing and editing like rooms
+
+#### General Editing
+- **Click** an item to select it (shows border and, for rooms/sections, resize handles)
+- **Drag** a selected item to reposition it
+- **Drag the handles** on edges/corners to resize (rooms and sections only; fixtures are move-only)
 - **Press Delete** key or click the 🗑 button to remove
 - Edit name, type, and dimensions in the right properties panel
 - Switch floors with the tabs at the top
 
 ### Step 3: Export
 - Click **Download ZIP** for each building
-- Each ZIP contains: `building.geojson`, `footprint.geojson`, `level.geojson`, `unit.geojson`, `fixture.geojson`
+- Each ZIP contains:
+  - `building.geojson` (required)
+  - `footprint.geojson` (required)
+  - `level.geojson` (required)
+  - `unit.geojson` (rooms and interior spaces)
+  - `fixture.geojson` (furniture/décor; may be empty)
+  - `section.geojson` (optional; only included if you added sections)
 
 ### Step 4: Import into Microsoft Places
 
@@ -108,6 +134,7 @@ Import-MapCorrelations -MapFilePath "C:\path\to\Your_Building_IMDF.zip"
 
 # Edit the generated mapfeatures.csv:
 #   - Match each room/floor to its PlaceId from Microsoft Places
+#   - Match desks, furniture, and sections to their corresponding PlaceIds
 #   - Save the file
 
 # Create the correlated IMDF package
@@ -117,7 +144,7 @@ Import-MapCorrelations -MapFilePath "C:\path\to\Your_Building_IMDF.zip" -Correla
 New-Map -BuildingId <BuildingPlaceId> -FilePath "C:\path\to\imdf_correlated.zip"
 ```
 
-Maps may take up to 1 hour to appear.
+Maps may take up to 1 hour to appear in Microsoft Places.
 
 ## Project Structure
 
