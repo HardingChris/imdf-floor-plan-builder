@@ -10,6 +10,7 @@ A free, open-source drag-and-drop floor plan builder that generates [IMDF](https
 - **Full Editing**: Resize and reposition all items with interactive handles (fixtures are move-only to preserve shape)
 - **Multi-building & Multi-floor**: Support for buildings with multiple floors and complex layouts
 - **Valid IMDF Export**: Generates IMDF ZIP files compatible with Microsoft Places (unit.geojson, fixture.geojson, section.geojson, etc.)
+- **Round-Trip Import**: Import an edited IMDF ZIP (or JSON bundle fallback) back into the app and continue editing visually
 - **Georeferencing**: Converts canvas positions to real geographic coordinates
 - **Zero Backend**: Runs entirely in the browser; no server required
 
@@ -119,7 +120,30 @@ The left palette is organized into three sections:
   - `fixture.geojson` (furniture/décor; may be empty)
   - `section.geojson` (optional; only included if you added sections)
 
-### Step 4: Import into Microsoft Places
+### Step 4: Edit In Code (Optional)
+- Unzip the exported package and edit the GeoJSON files in your editor
+- Typical files to edit:
+  - `unit.geojson` for rooms/interior spaces
+  - `fixture.geojson` for furniture polygons
+  - `section.geojson` for zone boundaries
+- Re-zip the files (or create a combined JSON bundle keyed by file name)
+
+### Step 5: Import Back Into The Builder
+- Use **Import ZIP/JSON** in the header (or the import buttons in Setup/Export)
+- Supported inputs:
+  - IMDF `.zip` (recommended)
+  - Combined `.json` object keyed by filenames (`building.geojson`, `level.geojson`, etc.)
+- Import appends as a **new building** so existing work is not overwritten
+- Imported buildings open directly in Floor Editor for continued editing
+- Import requirements:
+  - Required: `building.geojson`, `level.geojson`
+  - Optional: `unit.geojson`, `fixture.geojson`, `section.geojson`
+- Notes:
+  - Units and sections are reconstructed from polygon bounds
+  - Fixture polygon geometry is preserved for round-trip editing
+  - Out-of-bounds imported geometry is clamped into visible canvas and reported in status text
+
+### Step 6: Import into Microsoft Places
 
 ```powershell
 # Install and connect
