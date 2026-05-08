@@ -7,19 +7,90 @@ const uid = () =>
     return (c === "x" ? r : (r & 0x3) | 0x8).toString(16);
   });
 
+// ── Type Catalogs ─────────────────────────────────────────────────
 const ROOM_TYPES = [
-  { cat: "office", icon: "🏢", label: "Office", w: 100, h: 80, color: "#3b82f6" },
-  { cat: "room", icon: "🚪", label: "Room", w: 90, h: 70, color: "#6366f1" },
-  { cat: "workspace", icon: "💻", label: "Workspace", w: 60, h: 50, color: "#8b5cf6" },
-  { cat: "restroom", icon: "🚻", label: "Restroom", w: 60, h: 50, color: "#ec4899" },
-  { cat: "kitchen", icon: "🍳", label: "Kitchen", w: 80, h: 60, color: "#f59e0b" },
-  { cat: "walkway", icon: "🚶", label: "Walkway", w: 140, h: 30, color: "#94a3b8" },
-  { cat: "stairs", icon: "🪜", label: "Stairs", w: 50, h: 50, color: "#10b981" },
-  { cat: "elevator", icon: "🛗", label: "Elevator", w: 45, h: 45, color: "#14b8a6" },
-  { cat: "nonpublic", icon: "🔒", label: "Non-Public", w: 80, h: 60, color: "#ef4444" },
-  { cat: "unspecified", icon: "▫️", label: "Other", w: 80, h: 60, color: "#6b7280" },
+  { cat: "office", icon: "🏢", label: "Office", w: 100, h: 80, color: "#3b82f6", kind: "unit", geomType: "rect" },
+  { cat: "room", icon: "🚪", label: "Room", w: 90, h: 70, color: "#6366f1", kind: "unit", geomType: "rect" },
+  { cat: "workspace", icon: "💻", label: "Workspace", w: 30, h: 10, color: "#8b5cf6", kind: "unit", geomType: "rect" },
+  { cat: "restroom", icon: "🚻", label: "Restroom", w: 60, h: 50, color: "#ec4899", kind: "unit", geomType: "rect" },
+  { cat: "kitchen", icon: "🍳", label: "Kitchen", w: 80, h: 60, color: "#f59e0b", kind: "unit", geomType: "rect" },
+  { cat: "walkway", icon: "🚶", label: "Walkway", w: 140, h: 30, color: "#94a3b8", kind: "unit", geomType: "rect" },
+  { cat: "stairs", icon: "🪜", label: "Stairs", w: 50, h: 50, color: "#10b981", kind: "unit", geomType: "rect" },
+  { cat: "elevator", icon: "🛗", label: "Elevator", w: 45, h: 45, color: "#14b8a6", kind: "unit", geomType: "rect" },
+  { cat: "nonpublic", icon: "🔒", label: "Non-Public", w: 80, h: 60, color: "#ef4444", kind: "unit", geomType: "rect" },
+  { cat: "unspecified", icon: "▫️", label: "Other", w: 80, h: 60, color: "#6b7280", kind: "unit", geomType: "rect" },
 ];
-const CAT_MAP = Object.fromEntries(ROOM_TYPES.map((r) => [r.cat, r]));
+
+const FIXTURE_TYPES = [
+  { cat: "desk", icon: "🖥️", label: "Desk", w: 60, h: 40, color: "#f97316", kind: "fixture", geomType: "polygon", templateName: "rect" },
+  { cat: "table", icon: "🪑", label: "Table", w: 80, h: 60, color: "#ec4899", kind: "fixture", geomType: "polygon", templateName: "hexagon" },
+  { cat: "plant", icon: "🌿", label: "Plant", w: 25, h: 25, color: "#10b981", kind: "fixture", geomType: "polygon", templateName: "circle" },
+  { cat: "chair", icon: "💺", label: "Chair", w: 30, h: 30, color: "#a78bfa", kind: "fixture", geomType: "polygon", templateName: "triangle" },
+  { cat: "sofa", icon: "🛋️", label: "Sofa", w: 100, h: 50, color: "#f59e0b", kind: "fixture", geomType: "polygon", templateName: "rect" },
+];
+
+const SECTION_TYPES = [
+  { cat: "section", icon: "📦", label: "Section", w: 150, h: 120, color: "#06b6d4", kind: "section", geomType: "rect" },
+];
+
+// Unified catalog lookup by (kind, cat)
+const ITEM_TYPE_CONFIG = {
+  unit: Object.fromEntries(ROOM_TYPES.map((r) => [r.cat, r])),
+  fixture: Object.fromEntries(FIXTURE_TYPES.map((f) => [f.cat, f])),
+  section: Object.fromEntries(SECTION_TYPES.map((s) => [s.cat, s])),
+};
+
+// Backward-compatible CAT_MAP: lookup by category, return type config
+const CAT_MAP = Object.fromEntries([...ROOM_TYPES, ...FIXTURE_TYPES, ...SECTION_TYPES].map((r) => [r.cat, r]));
+
+// Helper: get item type config by category
+const getItemType = (cat) => CAT_MAP[cat] || CAT_MAP.unspecified;
+
+// Helper: get export file type (unit | fixture | section)
+const getExportFileType = (cat) => getItemType(cat).kind;
+
+// ── Fixture Template Registry ──────────────────────────────────────
+// Each template is a normalized polygon (relative to -0.5 to 0.5 unit square)
+// Points will be scaled by item w/h during render and export
+const FIXTURE_TEMPLATES = {
+  rect: [[-0.5, -0.5], [0.5, -0.5], [0.5, 0.5], [-0.5, 0.5]],
+  triangle: [[0, -0.5], [0.5, 0.5], [-0.5, 0.5]],
+  circle: [
+    [0, -0.5],
+    [0.35, -0.35],
+    [0.5, 0],
+    [0.35, 0.35],
+    [0, 0.5],
+    [-0.35, 0.35],
+    [-0.5, 0],
+    [-0.35, -0.35],
+  ],
+  hexagon: [
+    [0.5, -0.29],
+    [0.5, 0.29],
+    [0.25, 0.5],
+    [-0.25, 0.5],
+    [-0.5, 0.29],
+    [-0.5, -0.29],
+    [-0.25, -0.5],
+    [0.25, -0.5],
+  ],
+};
+
+// Parse custom polygon from JSON string; return null if invalid
+const parseCustomPolygon = (jsonStr) => {
+  try {
+    const pts = JSON.parse(jsonStr);
+    if (!Array.isArray(pts) || pts.length < 3) return null;
+    if (!pts.every((p) => Array.isArray(p) && p.length === 2 && typeof p[0] === "number" && typeof p[1] === "number")) return null;
+    return pts;
+  } catch {
+    return null;
+  }
+};
+
+// Get fixture polygon template by name; fallback to rect
+const getFixtureTemplate = (templateName) => FIXTURE_TEMPLATES[templateName] || FIXTURE_TEMPLATES.rect;
 
 // ── ZIP builder (STORE compression, pure JS) ───────────────────────
 function buildZip(files) {
@@ -283,9 +354,11 @@ export default function IMDFBuilder() {
           const x = e.clientX - rect.left - dragging.offX;
           const y = e.clientY - rect.top - dragging.offY;
           if (x >= -50 && x <= CANVAS_W + 50 && y >= -50 && y <= CANVAS_H + 50) {
-            const rt = CAT_MAP[dragging.cat];
+            const rt = getItemType(dragging.cat);
+            const kind = dragging.kind || rt.kind || "unit";
             const newItem = {
               id: uid(),
+              kind: kind,
               cat: dragging.cat,
               name: "",
               accessibility: null,
@@ -295,6 +368,11 @@ export default function IMDFBuilder() {
               w: rt.w,
               h: rt.h,
             };
+            // For fixtures, add template name and custom polygon option
+            if (kind === "fixture" && rt.templateName) {
+              newItem.templateName = rt.templateName;
+              newItem.polygonPoints = null; // null = use preset template
+            }
             setItems((prev) => [...prev, newItem]);
             setSelected(newItem.id);
           }
@@ -318,33 +396,78 @@ export default function IMDFBuilder() {
   }, [dragging, resizing, onMouseMove, onMouseUp]);
 
   const onPaletteDragStart = (e, cat) => {
-    const rt = CAT_MAP[cat];
-    setDragging({ fromPalette: true, cat, offX: rt.w / 2, offY: rt.h / 2 });
+    const rt = getItemType(cat);
+    const kind = rt.kind || "unit";
+    setDragging({ fromPalette: true, cat, kind, offX: rt.w / 2, offY: rt.h / 2 });
   };
 
   // ── IMDF Export ──────────────────────────────────────────────────
   const exportBldg = (b) => {
     const lat = parseFloat(b.lat) || 45.3476;
     const lng = parseFloat(b.lng) || -75.7629;
+
+    // Classify items by kind
     const allUnits = [];
+    const allFixtures = [];
+    const allSections = [];
+
     b.levels.forEach((lv, lvi) => {
       lv.items.forEach((it) => {
-        const tl = pxToGeo(it.x, it.y, lat, lng);
-        const tr = pxToGeo(it.x + it.w, it.y, lat, lng);
-        const br = pxToGeo(it.x + it.w, it.y + it.h, lat, lng);
-        const bl = pxToGeo(it.x, it.y + it.h, lat, lng);
-        // Auto-calculate display_point as center of the room
+        const kind = it.kind || "unit"; // default to unit for backward compat
         const centerPt = pxToGeo(it.x + it.w / 2, it.y + it.h / 2, lat, lng);
-        allUnits.push({
-          id: it.id,
-          cat: it.cat,
-          name: it.name,
-          accessibility: it.accessibility || null,
-          directoryId: it.directoryId || null,
-          displayPoint: { type: "Point", coordinates: centerPt },
-          levelIdx: lvi,
-          coords: [[tl, tr, br, bl, tl]],
-        });
+
+        if (kind === "fixture") {
+          // Build fixture with polygon geometry
+          const tmplPts = it.polygonPoints ? parseCustomPolygon(JSON.stringify(it.polygonPoints)) : getFixtureTemplate(it.templateName || "rect");
+          let coords = null;
+          if (tmplPts) {
+            const polyPts = tmplPts.map(([px, py]) => pxToGeo(it.x + it.w * (px + 0.5), it.y + it.h * (py + 0.5), lat, lng));
+            coords = [polyPts];
+            if (coords[0].length > 0 && JSON.stringify(coords[0][0]) !== JSON.stringify(coords[0][coords[0].length - 1])) {
+              coords[0].push(coords[0][0]); // close ring
+            }
+          }
+          allFixtures.push({
+            id: it.id,
+            cat: it.cat,
+            name: it.name,
+            directoryId: it.directoryId || null,
+            displayPoint: { type: "Point", coordinates: centerPt },
+            levelIdx: lvi,
+            coords: coords || [[[lng, lat], [lng + 0.0001, lat], [lng + 0.0001, lat + 0.0001], [lng, lat + 0.0001], [lng, lat]]],
+          });
+        } else if (kind === "section") {
+          // Build section with rectangle geometry
+          const tl = pxToGeo(it.x, it.y, lat, lng);
+          const tr = pxToGeo(it.x + it.w, it.y, lat, lng);
+          const br = pxToGeo(it.x + it.w, it.y + it.h, lat, lng);
+          const bl = pxToGeo(it.x, it.y + it.h, lat, lng);
+          allSections.push({
+            id: it.id,
+            cat: it.cat,
+            name: it.name,
+            directoryId: it.directoryId || null,
+            displayPoint: { type: "Point", coordinates: centerPt },
+            levelIdx: lvi,
+            coords: [[tl, tr, br, bl, tl]],
+          });
+        } else {
+          // Build unit with rectangle geometry (default)
+          const tl = pxToGeo(it.x, it.y, lat, lng);
+          const tr = pxToGeo(it.x + it.w, it.y, lat, lng);
+          const br = pxToGeo(it.x + it.w, it.y + it.h, lat, lng);
+          const bl = pxToGeo(it.x, it.y + it.h, lat, lng);
+          allUnits.push({
+            id: it.id,
+            cat: it.cat,
+            name: it.name,
+            accessibility: it.accessibility || null,
+            directoryId: it.directoryId || null,
+            displayPoint: { type: "Point", coordinates: centerPt },
+            levelIdx: lvi,
+            coords: [[tl, tr, br, bl, tl]],
+          });
+        }
       });
     });
 
@@ -369,10 +492,12 @@ export default function IMDFBuilder() {
       ],
     };
 
+    // Build footprint from all items (units, sections, fixtures)
+    const allItems = [...allUnits, ...allSections, ...allFixtures];
     let fp;
-    if (allUnits.length > 0) {
+    if (allItems.length > 0) {
       let mnLo = Infinity, mxLo = -Infinity, mnLa = Infinity, mxLa = -Infinity;
-      allUnits
+      allItems
         .flatMap((u) => u.coords[0])
         .forEach(([lo, la]) => {
           mnLo = Math.min(mnLo, lo);
@@ -399,10 +524,11 @@ export default function IMDFBuilder() {
         },
       ],
     };
+
     const lvGJ = {
       type: "FeatureCollection",
       features: b.levels.map((lv, i) => {
-        const lu = allUnits.filter((u) => u.levelIdx === i);
+        const lu = allItems.filter((u) => u.levelIdx === i);
         let lp = fp;
         if (lu.length > 0) {
           let a = Infinity, c = -Infinity, d = Infinity, e2 = -Infinity;
@@ -435,6 +561,7 @@ export default function IMDFBuilder() {
         };
       }),
     };
+
     const uGJ = {
       type: "FeatureCollection",
       features: allUnits.map((u) => ({
@@ -456,8 +583,50 @@ export default function IMDFBuilder() {
         },
       })),
     };
-    const fxGJ = { type: "FeatureCollection", features: [] };
 
+    const fxGJ = {
+      type: "FeatureCollection",
+      features: allFixtures.map((f) => ({
+        id: f.id,
+        type: "Feature",
+        feature_type: "fixture",
+        geometry: { type: "Polygon", coordinates: f.coords },
+        properties: {
+          name: f.name ? { en: f.name } : null,
+          alt_name: null,
+          category: f.cat,
+          restriction: null,
+          level_id: b.levels[f.levelIdx]?.id,
+          building_ids: [b.id],
+          address_id: null,
+          display_point: f.displayPoint,
+          directory_id: f.directoryId,
+        },
+      })),
+    };
+
+    const sxGJ = {
+      type: "FeatureCollection",
+      features: allSections.map((s) => ({
+        id: s.id,
+        type: "Feature",
+        feature_type: "section",
+        geometry: { type: "Polygon", coordinates: s.coords },
+        properties: {
+          name: s.name ? { en: s.name } : null,
+          alt_name: null,
+          category: s.cat,
+          restriction: null,
+          level_id: b.levels[s.levelIdx]?.id,
+          building_ids: [b.id],
+          address_id: null,
+          display_point: s.displayPoint,
+          directory_id: s.directoryId,
+        },
+      })),
+    };
+
+    // Build file list: always include unit/fixture, only include section if non-empty
     const files = [
       { name: "building.geojson", content: JSON.stringify(bGJ, null, 2) },
       { name: "footprint.geojson", content: JSON.stringify(fpGJ, null, 2) },
@@ -465,6 +634,9 @@ export default function IMDFBuilder() {
       { name: "unit.geojson", content: JSON.stringify(uGJ, null, 2) },
       { name: "fixture.geojson", content: JSON.stringify(fxGJ, null, 2) },
     ];
+    if (allSections.length > 0) {
+      files.push({ name: "section.geojson", content: JSON.stringify(sxGJ, null, 2) });
+    }
 
     // In standalone mode: download ZIP directly
     // In artifact mode: use sendPrompt fallback
@@ -603,7 +775,7 @@ export default function IMDFBuilder() {
             </h2>
             <p style={{ margin: "0 0 24px", fontSize: 13, color: "#64748b" }}>
               Configure your buildings, then switch to the Floor Editor to
-              drag-and-drop rooms.
+              drag-and-drop rooms, furniture, and sections.
             </p>
 
             {buildings.map((b, bIdx) => (
@@ -870,7 +1042,7 @@ export default function IMDFBuilder() {
                     <span>📍 {b.lat}, {b.lng}</span>
                     <span>📐 {b.levels.length} floor{b.levels.length !== 1 ? "s" : ""}</span>
                     <span>
-                      🚪 {b.levels.reduce((s, l) => s + l.items.length, 0)} rooms
+                      � {b.levels.reduce((s, l) => s + l.items.length, 0)} item{b.levels.reduce((s, l) => s + l.items.length, 0) !== 1 ? "s" : ""}
                     </span>
                   </div>
                 )}
@@ -929,44 +1101,169 @@ export default function IMDFBuilder() {
             >
               DRAG ONTO FLOOR
             </div>
-            {ROOM_TYPES.map((rt) => (
+
+            {/* Units Section */}
+            <div style={{ marginBottom: 8 }}>
               <div
-                key={rt.cat}
-                onMouseDown={(e) => onPaletteDragStart(e, rt.cat)}
                 style={{
-                  display: "flex",
-                  alignItems: "center",
-                  gap: 8,
-                  padding: "9px 10px",
+                  fontSize: 9,
+                  color: "#475569",
+                  fontWeight: 700,
+                  letterSpacing: "0.08em",
                   marginBottom: 4,
-                  borderRadius: 10,
-                  border: "1px solid #1e293b",
-                  background: "#12121e",
-                  cursor: "grab",
-                }}
-                onMouseEnter={(e) => {
-                  e.currentTarget.style.borderColor = rt.color;
-                  e.currentTarget.style.background = rt.color + "15";
-                }}
-                onMouseLeave={(e) => {
-                  e.currentTarget.style.borderColor = "#1e293b";
-                  e.currentTarget.style.background = "#12121e";
+                  paddingLeft: 4,
                 }}
               >
-                <span style={{ fontSize: 18 }}>{rt.icon}</span>
-                <span style={{ fontSize: 12, fontWeight: 600, flex: 1 }}>
-                  {rt.label}
-                </span>
-                <div
-                  style={{
-                    width: 10,
-                    height: 10,
-                    borderRadius: 3,
-                    background: rt.color,
-                  }}
-                />
+                ROOMS
               </div>
-            ))}
+              {ROOM_TYPES.map((rt) => (
+                <div
+                  key={rt.cat}
+                  onMouseDown={(e) => onPaletteDragStart(e, rt.cat)}
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 8,
+                    padding: "9px 10px",
+                    marginBottom: 4,
+                    borderRadius: 10,
+                    border: "1px solid #1e293b",
+                    background: "#12121e",
+                    cursor: "grab",
+                  }}
+                  onMouseEnter={(e) => {
+                    e.currentTarget.style.borderColor = rt.color;
+                    e.currentTarget.style.background = rt.color + "15";
+                  }}
+                  onMouseLeave={(e) => {
+                    e.currentTarget.style.borderColor = "#1e293b";
+                    e.currentTarget.style.background = "#12121e";
+                  }}
+                >
+                  <span style={{ fontSize: 16 }}>{rt.icon}</span>
+                  <span style={{ fontSize: 11, fontWeight: 600, flex: 1 }}>
+                    {rt.label}
+                  </span>
+                  <div
+                    style={{
+                      width: 8,
+                      height: 8,
+                      borderRadius: 2,
+                      background: rt.color,
+                    }}
+                  />
+                </div>
+              ))}
+            </div>
+
+            {/* Fixtures Section */}
+            <div style={{ marginBottom: 8 }}>
+              <div
+                style={{
+                  fontSize: 9,
+                  color: "#475569",
+                  fontWeight: 700,
+                  letterSpacing: "0.08em",
+                  marginBottom: 4,
+                  paddingLeft: 4,
+                }}
+              >
+                FURNITURE
+              </div>
+              {FIXTURE_TYPES.map((ft) => (
+                <div
+                  key={ft.cat}
+                  onMouseDown={(e) => onPaletteDragStart(e, ft.cat)}
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 8,
+                    padding: "9px 10px",
+                    marginBottom: 4,
+                    borderRadius: 10,
+                    border: "1px solid #1e293b",
+                    background: "#12121e",
+                    cursor: "grab",
+                  }}
+                  onMouseEnter={(e) => {
+                    e.currentTarget.style.borderColor = ft.color;
+                    e.currentTarget.style.background = ft.color + "15";
+                  }}
+                  onMouseLeave={(e) => {
+                    e.currentTarget.style.borderColor = "#1e293b";
+                    e.currentTarget.style.background = "#12121e";
+                  }}
+                >
+                  <span style={{ fontSize: 16 }}>{ft.icon}</span>
+                  <span style={{ fontSize: 11, fontWeight: 600, flex: 1 }}>
+                    {ft.label}
+                  </span>
+                  <div
+                    style={{
+                      width: 8,
+                      height: 8,
+                      borderRadius: 2,
+                      background: ft.color,
+                    }}
+                  />
+                </div>
+              ))}
+            </div>
+
+            {/* Sections Section */}
+            <div style={{ marginBottom: 8 }}>
+              <div
+                style={{
+                  fontSize: 9,
+                  color: "#475569",
+                  fontWeight: 700,
+                  letterSpacing: "0.08em",
+                  marginBottom: 4,
+                  paddingLeft: 4,
+                }}
+              >
+                SECTIONS
+              </div>
+              {SECTION_TYPES.map((st) => (
+                <div
+                  key={st.cat}
+                  onMouseDown={(e) => onPaletteDragStart(e, st.cat)}
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 8,
+                    padding: "9px 10px",
+                    marginBottom: 4,
+                    borderRadius: 10,
+                    border: "1px solid #1e293b",
+                    background: "#12121e",
+                    cursor: "grab",
+                  }}
+                  onMouseEnter={(e) => {
+                    e.currentTarget.style.borderColor = st.color;
+                    e.currentTarget.style.background = st.color + "15";
+                  }}
+                  onMouseLeave={(e) => {
+                    e.currentTarget.style.borderColor = "#1e293b";
+                    e.currentTarget.style.background = "#12121e";
+                  }}
+                >
+                  <span style={{ fontSize: 16 }}>{st.icon}</span>
+                  <span style={{ fontSize: 11, fontWeight: 600, flex: 1 }}>
+                    {st.label}
+                  </span>
+                  <div
+                    style={{
+                      width: 8,
+                      height: 8,
+                      borderRadius: 2,
+                      background: st.color,
+                    }}
+                  />
+                </div>
+              ))}
+            </div>
+
             <div
               style={{
                 marginTop: "auto",
@@ -974,7 +1271,7 @@ export default function IMDFBuilder() {
                 borderTop: "1px solid #1e293b",
               }}
             >
-              <div style={{ fontSize: 10, color: "#475569", lineHeight: 1.5 }}>
+              <div style={{ fontSize: 9, color: "#475569", lineHeight: 1.5 }}>
                 <strong style={{ color: "#94a3b8" }}>Drag</strong> items to floor
                 <br />
                 <strong style={{ color: "#94a3b8" }}>Click</strong> to select
@@ -982,6 +1279,10 @@ export default function IMDFBuilder() {
                 <strong style={{ color: "#94a3b8" }}>Drag handles</strong> to resize
                 <br />
                 <strong style={{ color: "#f87171" }}>Delete</strong> key to remove
+                <br />
+                <span style={{ fontSize: 8, marginTop: 6, display: "block", color: "#334155" }}>
+                  (Fixtures are move-only)
+                </span>
               </div>
             </div>
           </div>
@@ -1137,18 +1438,33 @@ export default function IMDFBuilder() {
                     <div style={{ textAlign: "center", color: "#334155" }}>
                       <div style={{ fontSize: 40, marginBottom: 8 }}>📐</div>
                       <div style={{ fontSize: 14, fontWeight: 700 }}>
-                        Drag rooms from the left panel
+                        Drag items from the left panel
                       </div>
                       <div style={{ fontSize: 12, marginTop: 4 }}>
-                        Drop them here to build your floor plan
+                        Drop rooms, furniture, or sections to build your floor plan
                       </div>
                     </div>
                   </div>
                 )}
 
                 {items.map((it) => {
-                  const rt = CAT_MAP[it.cat] || CAT_MAP.unspecified;
+                  const rt = getItemType(it.cat);
+                  const kind = it.kind || "unit";
                   const isSel = selected === it.id;
+                  const isFixture = kind === "fixture";
+                  
+                  // For fixtures, compute polygon points in screen coordinates
+                  let polygonPoints = null;
+                  if (isFixture) {
+                    const tmplPts = it.polygonPoints ? parseCustomPolygon(JSON.stringify(it.polygonPoints)) : getFixtureTemplate(it.templateName || "rect");
+                    if (tmplPts) {
+                      polygonPoints = tmplPts.map(([px, py]) => [
+                        it.x + it.w * (px + 0.5),
+                        it.y + it.h * (py + 0.5),
+                      ]);
+                    }
+                  }
+
                   return (
                     <div
                       key={it.id}
@@ -1159,63 +1475,108 @@ export default function IMDFBuilder() {
                         top: it.y,
                         width: it.w,
                         height: it.h,
-                        background: rt.color + "25",
-                        border: isSel
-                          ? `2px solid ${rt.color}`
-                          : `1px solid ${rt.color}60`,
-                        borderRadius: 6,
-                        cursor: "move",
-                        display: "flex",
-                        flexDirection: "column",
-                        alignItems: "center",
-                        justifyContent: "center",
-                        boxShadow: isSel
-                          ? `0 0 20px ${rt.color}30`
-                          : "none",
+                        cursor: isFixture ? "move" : "move",
                         zIndex: isSel ? 10 : 1,
+                        pointerEvents: isFixture ? "auto" : "auto",
                       }}
                     >
-                      <span
-                        style={{
-                          fontSize:
-                            Math.min(it.w, it.h) > 40 ? 18 : 12,
-                          lineHeight: 1,
-                        }}
-                      >
-                        {rt.icon}
-                      </span>
-                      {it.w > 50 && it.h > 35 && (
-                        <span
+                      {isFixture && polygonPoints ? (
+                        // Fixture: render as SVG polygon
+                        <svg
+                          width={it.w}
+                          height={it.h}
                           style={{
-                            fontSize: 9,
-                            fontWeight: 700,
-                            color: "#e2e8f0",
-                            marginTop: 2,
-                            maxWidth: it.w - 8,
-                            overflow: "hidden",
-                            textOverflow: "ellipsis",
-                            whiteSpace: "nowrap",
-                            textAlign: "center",
+                            position: "absolute",
+                            top: 0,
+                            left: 0,
+                            overflow: "visible",
+                            pointerEvents: "none",
                           }}
+                          viewBox={`0 0 ${it.w} ${it.h}`}
                         >
-                          {it.name || rt.label}
-                        </span>
-                      )}
-                      {it.w > 60 && it.h > 50 && (
-                        <span
+                          <polygon
+                            points={polygonPoints
+                              .map((p) => [p[0] - it.x, p[1] - it.y])
+                              .map((p) => `${p[0]},${p[1]}`)
+                              .join(" ")}
+                            fill={rt.color + "25"}
+                            stroke={isSel ? rt.color : rt.color + "60"}
+                            strokeWidth={isSel ? 2 : 1}
+                            style={{
+                              filter: isSel ? `drop-shadow(0 0 10px ${rt.color}30)` : "none",
+                            }}
+                          />
+                        </svg>
+                      ) : (
+                        // Unit/Section: render as rectangle div
+                        <div
                           style={{
-                            fontSize: 8,
-                            color: rt.color,
-                            fontWeight: 600,
-                            marginTop: 1,
+                            position: "absolute",
+                            inset: 0,
+                            background: rt.color + "25",
+                            border: isSel
+                              ? `2px solid ${rt.color}`
+                              : `1px solid ${rt.color}60`,
+                            borderRadius: 6,
+                            boxShadow: isSel ? `0 0 20px ${rt.color}30` : "none",
                           }}
-                        >
-                          {Math.round(it.w * METERS_PER_PX)}×
-                          {Math.round(it.h * METERS_PER_PX)}m
-                        </span>
+                        />
                       )}
 
-                      {isSel &&
+                      {/* Content (icon, name, dimensions) */}
+                      <div
+                        style={{
+                          position: "absolute",
+                          inset: 0,
+                          display: "flex",
+                          flexDirection: "column",
+                          alignItems: "center",
+                          justifyContent: "center",
+                          pointerEvents: "none",
+                        }}
+                      >
+                        <span
+                          style={{
+                            fontSize: Math.min(it.w, it.h) > 40 ? 18 : 12,
+                            lineHeight: 1,
+                          }}
+                        >
+                          {rt.icon}
+                        </span>
+                        {it.w > 50 && it.h > 35 && (
+                          <span
+                            style={{
+                              fontSize: 9,
+                              fontWeight: 700,
+                              color: "#e2e8f0",
+                              marginTop: 2,
+                              maxWidth: it.w - 8,
+                              overflow: "hidden",
+                              textOverflow: "ellipsis",
+                              whiteSpace: "nowrap",
+                              textAlign: "center",
+                            }}
+                          >
+                            {it.name || rt.label}
+                          </span>
+                        )}
+                        {it.w > 60 && it.h > 50 && !isFixture && (
+                          <span
+                            style={{
+                              fontSize: 8,
+                              color: rt.color,
+                              fontWeight: 600,
+                              marginTop: 1,
+                            }}
+                          >
+                            {Math.round(it.w * METERS_PER_PX)}×
+                            {Math.round(it.h * METERS_PER_PX)}m
+                          </span>
+                        )}
+                      </div>
+
+                      {/* Resize Handles: only for units and sections, not fixtures */}
+                      {isSel && !isFixture &&
                         ["nw", "ne", "sw", "se", "n", "s", "e", "w"].map(
                           (h) => {
                             const s = {
@@ -1225,6 +1586,7 @@ export default function IMDFBuilder() {
                               background: rt.color,
                               borderRadius: 2,
                               zIndex: 20,
+                              pointerEvents: "auto",
                             };
                             if (h.includes("n")) s.top = -5;
                             if (h.includes("s")) s.bottom = -5;
@@ -1259,6 +1621,19 @@ export default function IMDFBuilder() {
                             );
                           }
                         )}
+
+                      {/* Selection indicator for fixtures */}
+                      {isSel && isFixture && (
+                        <div
+                          style={{
+                            position: "absolute",
+                            inset: -4,
+                            border: "2px dashed " + rt.color,
+                            borderRadius: 4,
+                            pointerEvents: "none",
+                          }}
+                        />
+                      )}
                     </div>
                   );
                 })}
@@ -1289,17 +1664,19 @@ export default function IMDFBuilder() {
                     marginBottom: 10,
                   }}
                 >
-                  PROPERTIES
+                  {selectedItem.kind === "fixture" ? "FIXTURE" : selectedItem.kind === "section" ? "SECTION" : "ROOM"} PROPERTIES
                 </div>
+
                 <label style={lbl}>Name</label>
                 <input
                   style={{ ...inp, fontSize: 13, padding: "7px 10px" }}
                   value={selectedItem.name}
-                  placeholder={CAT_MAP[selectedItem.cat]?.label}
+                  placeholder={getItemType(selectedItem.cat)?.label}
                   onChange={(e) =>
                     updateItem(selectedItem.id, { name: e.target.value })
                   }
                 />
+
                 <label style={lbl}>Type</label>
                 <select
                   style={{ ...inp, fontSize: 13, padding: "7px 10px" }}
@@ -1308,67 +1685,121 @@ export default function IMDFBuilder() {
                     updateItem(selectedItem.id, { cat: e.target.value })
                   }
                 >
-                  {ROOM_TYPES.map((rt) => (
-                    <option key={rt.cat} value={rt.cat}>
-                      {rt.icon} {rt.label}
-                    </option>
-                  ))}
+                  {selectedItem.kind === "fixture"
+                    ? FIXTURE_TYPES.map((ft) => (
+                        <option key={ft.cat} value={ft.cat}>
+                          {ft.icon} {ft.label}
+                        </option>
+                      ))
+                    : selectedItem.kind === "section"
+                    ? SECTION_TYPES.map((st) => (
+                        <option key={st.cat} value={st.cat}>
+                          {st.icon} {st.label}
+                        </option>
+                      ))
+                    : ROOM_TYPES.map((rt) => (
+                        <option key={rt.cat} value={rt.cat}>
+                          {rt.icon} {rt.label}
+                        </option>
+                      ))}
                 </select>
-                <label style={lbl}>Accessibility</label>
-                <select
-                  style={{ ...inp, fontSize: 13, padding: "7px 10px" }}
-                  value={selectedItem.accessibility || ""}
-                  onChange={(e) =>
-                    updateItem(selectedItem.id, { accessibility: e.target.value || null })
-                  }
-                >
-                  <option value="">Not set</option>
-                  <option value="yes">♿ Accessible</option>
-                  <option value="no">Not accessible</option>
-                </select>
+
+                {selectedItem.kind !== "fixture" && (
+                  <>
+                    <label style={lbl}>Accessibility</label>
+                    <select
+                      style={{ ...inp, fontSize: 13, padding: "7px 10px" }}
+                      value={selectedItem.accessibility || ""}
+                      onChange={(e) =>
+                        updateItem(selectedItem.id, { accessibility: e.target.value || null })
+                      }
+                    >
+                      <option value="">Not set</option>
+                      <option value="yes">♿ Accessible</option>
+                      <option value="no">Not accessible</option>
+                    </select>
+                  </>
+                )}
+
                 <label style={lbl}>PlaceId <span style={{fontWeight:400,color:"#475569"}}>(optional)</span></label>
                 <input
                   style={{ ...inp, fontSize: 10, padding: "6px 10px", fontFamily: "'SF Mono','Fira Code',monospace" }}
                   value={selectedItem.directoryId || ""}
-                  placeholder="Room PlaceId from MS Places"
+                  placeholder={selectedItem.kind === "fixture" ? "Fixture PlaceId" : "Room PlaceId"}
                   onChange={(e) =>
                     updateItem(selectedItem.id, { directoryId: e.target.value })
                   }
                 />
-                <div style={{ display: "flex", gap: 8 }}>
-                  <div style={{ flex: 1 }}>
-                    <label style={lbl}>W (px)</label>
-                    <input
-                      style={{ ...inp, fontSize: 12, padding: "6px 8px" }}
-                      type="number"
-                      value={Math.round(selectedItem.w)}
+
+                {selectedItem.kind === "fixture" ? (
+                  <>
+                    <label style={lbl}>Template</label>
+                    <select
+                      style={{ ...inp, fontSize: 12, padding: "6px 10px" }}
+                      value={selectedItem.templateName || "rect"}
                       onChange={(e) =>
-                        updateItem(selectedItem.id, {
-                          w: Math.max(20, parseInt(e.target.value) || 20),
-                        })
+                        updateItem(selectedItem.id, { templateName: e.target.value })
                       }
-                    />
-                  </div>
-                  <div style={{ flex: 1 }}>
-                    <label style={lbl}>H (px)</label>
-                    <input
-                      style={{ ...inp, fontSize: 12, padding: "6px 8px" }}
-                      type="number"
-                      value={Math.round(selectedItem.h)}
-                      onChange={(e) =>
-                        updateItem(selectedItem.id, {
-                          h: Math.max(20, parseInt(e.target.value) || 20),
-                        })
-                      }
-                    />
-                  </div>
-                </div>
-                <div
-                  style={{ fontSize: 10, color: "#475569", marginBottom: 12 }}
-                >
-                  ≈ {(selectedItem.w * METERS_PER_PX).toFixed(1)} ×{" "}
-                  {(selectedItem.h * METERS_PER_PX).toFixed(1)} meters
-                </div>
+                    >
+                      <option value="rect">▭ Rectangle</option>
+                      <option value="triangle">△ Triangle</option>
+                      <option value="circle">● Circle</option>
+                      <option value="hexagon">⬡ Hexagon</option>
+                    </select>
+                    <div
+                      style={{
+                        fontSize: 9,
+                        color: "#475569",
+                        marginBottom: 12,
+                        padding: "8px",
+                        background: "#12121e",
+                        borderRadius: 6,
+                      }}
+                    >
+                      📐 Fixture dimensions {Math.round(selectedItem.w * METERS_PER_PX)}×{Math.round(selectedItem.h * METERS_PER_PX)}m
+                      <br />
+                      <span style={{ fontSize: 8 }}>Fixtures are move-only (drag position, not resize)</span>
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <div style={{ display: "flex", gap: 8 }}>
+                      <div style={{ flex: 1 }}>
+                        <label style={lbl}>W (px)</label>
+                        <input
+                          style={{ ...inp, fontSize: 12, padding: "6px 8px" }}
+                          type="number"
+                          value={Math.round(selectedItem.w)}
+                          onChange={(e) =>
+                            updateItem(selectedItem.id, {
+                              w: Math.max(20, parseInt(e.target.value) || 20),
+                            })
+                          }
+                        />
+                      </div>
+                      <div style={{ flex: 1 }}>
+                        <label style={lbl}>H (px)</label>
+                        <input
+                          style={{ ...inp, fontSize: 12, padding: "6px 8px" }}
+                          type="number"
+                          value={Math.round(selectedItem.h)}
+                          onChange={(e) =>
+                            updateItem(selectedItem.id, {
+                              h: Math.max(20, parseInt(e.target.value) || 20),
+                            })
+                          }
+                        />
+                      </div>
+                    </div>
+                    <div
+                      style={{ fontSize: 10, color: "#475569", marginBottom: 12 }}
+                    >
+                      ≈ {(selectedItem.w * METERS_PER_PX).toFixed(1)} ×{" "}
+                      {(selectedItem.h * METERS_PER_PX).toFixed(1)} meters
+                    </div>
+                  </>
+                )}
+
                 <div style={{ marginTop: "auto" }} />
                 <button
                   onClick={() => deleteItem(selectedItem.id)}
@@ -1385,7 +1816,7 @@ export default function IMDFBuilder() {
                     fontFamily: "inherit",
                   }}
                 >
-                  🗑 Delete Room
+                  🗑 Delete {selectedItem.kind === "fixture" ? "Fixture" : selectedItem.kind === "section" ? "Section" : "Room"}
                 </button>
               </>
             ) : (
@@ -1405,7 +1836,7 @@ export default function IMDFBuilder() {
                   }}
                 >
                   <div style={{ fontSize: 28, marginBottom: 6 }}>👈</div>
-                  Click a room on the
+                  Click an item on the
                   <br />
                   canvas to edit it
                 </div>
@@ -1464,7 +1895,7 @@ export default function IMDFBuilder() {
                       }}
                     >
                       {b.levels.length} floor
-                      {b.levels.length !== 1 ? "s" : ""} · {cnt} room
+                      {b.levels.length !== 1 ? "s" : ""} · {cnt} item
                       {cnt !== 1 ? "s" : ""}
                     </div>
                   </div>
@@ -1504,7 +1935,7 @@ export default function IMDFBuilder() {
                   })
                 }
               >
-                ↓ Export All ({totalItems} rooms)
+                ↓ Export All ({totalItems} item{totalItems !== 1 ? "s" : ""})
               </button>
             )}
             <button
