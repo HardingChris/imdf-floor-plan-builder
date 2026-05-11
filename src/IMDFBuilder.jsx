@@ -212,6 +212,263 @@ function pxToGeo(px_x, px_y, centerLat, centerLng) {
   return [centerLng + dx_m / mPerDegLng, centerLat + dy_m / mPerDegLat];
 }
 
+function geoToPx(lng, lat, centerLat, centerLng) {
+  const mPerDegLat = 111320;
+  const mPerDegLng = 111320 * Math.cos((centerLat * Math.PI) / 180);
+  const dx_m = (lng - centerLng) * mPerDegLng;
+  const dy_m = (lat - centerLat) * mPerDegLat;
+  return [CANVAS_W / 2 + dx_m / METERS_PER_PX, CANVAS_H / 2 - dy_m / METERS_PER_PX];
+}
+
+const firstString = (v) => {
+  if (!v) return "";
+  if (typeof v === "string") return v;
+  if (typeof v === "object") {
+    if (typeof v.en === "string") return v.en;
+    const hit = Object.values(v).find((x) => typeof x === "string");
+    return hit || "";
+  }
+  return "";
+};
+
+const toFinite = (v, fallback) => {
+  const num = Number(v);
+  return Number.isFinite(num) ? num : fallback;
+};
+
+const sameCoord = (a, b) =>
+  Math.abs(a[0] - b[0]) < 1e-12 && Math.abs(a[1] - b[1]) < 1e-12;
+
+const normalizeRing = (ring) => {
+  if (!Array.isArray(ring)) return [];
+  const pts = ring
+    .filter(
+      (p) =>
+        Array.isArray(p) &&
+        p.length >= 2 &&
+        Number.isFinite(Number(p[0])) &&
+        Number.isFinite(Number(p[1]))
+    )
+    .map((p) => [Number(p[0]), Number(p[1])]);
+  if (pts.length < 3) return [];
+  if (sameCoord(pts[0], pts[pts.length - 1])) pts.pop();
+  return pts;
+};
+
+const findFileText = (fileMap, targetName) => {
+  const target = targetName.toLowerCase();
+  const match = Object.entries(fileMap).find(([name]) => {
+    const n = name.toLowerCase();
+    return n === target || n.endsWith(`/${target}`) || n.endsWith(`\\${target}`);
+  });
+  return match ? match[1] : null;
+};
+
+async function unzipToTextMap(arrayBuffer) {
+  const bytes = new Uint8Array(arrayBuffer);
+  const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const td = new TextDecoder();
+
+  // Locate EOCD by scanning backwards (ZIP comment can vary in length).
+  let eocdOffset = -1;
+  const minOffset = Math.max(0, bytes.length - 65557);
+  for (let i = bytes.length - 22; i >= minOffset; i--) {
+    if (dv.getUint32(i, true) === 0x06054b50) {
+      eocdOffset = i;
+      break;
+    }
+  }
+  if (eocdOffset < 0) {
+    throw new Error("Invalid ZIP: central directory footer not found");
+  }
+
+  const entryCount = dv.getUint16(eocdOffset + 10, true);
+  let cdOffset = dv.getUint32(eocdOffset + 16, true);
+  const fileMap = {};
+
+  for (let i = 0; i < entryCount; i++) {
+    if (dv.getUint32(cdOffset, true) !== 0x02014b50) {
+      throw new Error("Invalid ZIP: central directory entry missing");
+    }
+
+    const compression = dv.getUint16(cdOffset + 10, true);
+    const compressedSize = dv.getUint32(cdOffset + 20, true);
+    const nameLen = dv.getUint16(cdOffset + 28, true);
+    const extraLen = dv.getUint16(cdOffset + 30, true);
+    const commentLen = dv.getUint16(cdOffset + 32, true);
+    const localOffset = dv.getUint32(cdOffset + 42, true);
+    const nameBytes = bytes.slice(cdOffset + 46, cdOffset + 46 + nameLen);
+    const name = td.decode(nameBytes);
+
+    if (dv.getUint32(localOffset, true) !== 0x04034b50) {
+      throw new Error(`Invalid ZIP local header for ${name}`);
+    }
+
+    const localNameLen = dv.getUint16(localOffset + 26, true);
+    const localExtraLen = dv.getUint16(localOffset + 28, true);
+    const dataStart = localOffset + 30 + localNameLen + localExtraLen;
+    const compressedBytes = bytes.slice(dataStart, dataStart + compressedSize);
+
+    let content;
+    if (compression === 0) {
+      content = td.decode(compressedBytes);
+    } else if (compression === 8 && typeof DecompressionStream !== "undefined") {
+      const ds = new DecompressionStream("deflate-raw");
+      const decompressed = await new Response(
+        new Blob([compressedBytes]).stream().pipeThrough(ds)
+      ).arrayBuffer();
+      content = td.decode(new Uint8Array(decompressed));
+    } else {
+      throw new Error(`Unsupported ZIP compression (${compression}) in ${name}`);
+    }
+
+    fileMap[name] = content;
+    cdOffset += 46 + nameLen + extraLen + commentLen;
+  }
+
+  return fileMap;
+}
+
+async function readImportFileMap(file) {
+  const lower = file.name.toLowerCase();
+  if (lower.endsWith(".zip")) {
+    return unzipToTextMap(await file.arrayBuffer());
+  }
+  if (lower.endsWith(".json")) {
+    const txt = await file.text();
+    const parsed = JSON.parse(txt);
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      throw new Error("JSON import must be an object keyed by IMDF file names");
+    }
+    return Object.fromEntries(
+      Object.entries(parsed).map(([k, v]) => [k, typeof v === "string" ? v : JSON.stringify(v)])
+    );
+  }
+  throw new Error("Unsupported file type. Please import a .zip or .json file");
+}
+
+function parseGeoJson(fileMap, name, required = false) {
+  const txt = findFileText(fileMap, name);
+  if (!txt) {
+    if (required) throw new Error(`Missing required file: ${name}`);
+    return { type: "FeatureCollection", features: [] };
+  }
+  const gj = JSON.parse(txt);
+  if (!gj || gj.type !== "FeatureCollection" || !Array.isArray(gj.features)) {
+    throw new Error(`${name} is not a valid GeoJSON FeatureCollection`);
+  }
+  return gj;
+}
+
+function parseBuildingFromImdf(fileMap) {
+  const buildingGJ = parseGeoJson(fileMap, "building.geojson", true);
+  const levelGJ = parseGeoJson(fileMap, "level.geojson", true);
+  const unitGJ = parseGeoJson(fileMap, "unit.geojson", false);
+  const fixtureGJ = parseGeoJson(fileMap, "fixture.geojson", false);
+  const sectionGJ = parseGeoJson(fileMap, "section.geojson", false);
+
+  if (buildingGJ.features.length < 1) {
+    throw new Error("building.geojson must contain at least one feature");
+  }
+  if (levelGJ.features.length < 1) {
+    throw new Error("level.geojson must contain at least one feature");
+  }
+
+  const bf = buildingGJ.features[0];
+  const bp = bf.properties || {};
+  const displayPt = bp.display_point?.coordinates;
+  const centerLng = toFinite(displayPt?.[0], -75.7629);
+  const centerLat = toFinite(displayPt?.[1], 45.3476);
+
+  const levels = [...levelGJ.features]
+    .sort((a, b) => toFinite(a?.properties?.ordinal, 0) - toFinite(b?.properties?.ordinal, 0))
+    .map((lf, idx) => ({
+      id: lf.id || uid(),
+      name: firstString(lf?.properties?.name) || `${idx + 1}`,
+      ordinal: toFinite(lf?.properties?.ordinal, idx),
+      directoryId: lf?.properties?.directory_id || "",
+      items: [],
+    }));
+
+  const levelIdxById = new Map(levels.map((lv, idx) => [String(lv.id), idx]));
+  const warnings = [];
+  let clampedCount = 0;
+
+  const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+
+  const pushFeature = (feature, kind) => {
+    if (feature?.geometry?.type !== "Polygon") return;
+    const ring = normalizeRing(feature.geometry?.coordinates?.[0]);
+    if (ring.length < 3) return;
+
+    const pxPts = ring.map(([lng, lat]) => geoToPx(lng, lat, centerLat, centerLng));
+    const xs = pxPts.map((p) => p[0]);
+    const ys = pxPts.map((p) => p[1]);
+    const minX = Math.min(...xs);
+    const maxX = Math.max(...xs);
+    const minY = Math.min(...ys);
+    const maxY = Math.max(...ys);
+    const w = Math.max(20, maxX - minX);
+    const h = Math.max(20, maxY - minY);
+    const x = clamp(minX, 0, CANVAS_W - 20);
+    const y = clamp(minY, 0, CANVAS_H - 20);
+
+    if (x !== minX || y !== minY) clampedCount++;
+
+    const props = feature.properties || {};
+    const levelId = props.level_id != null ? String(props.level_id) : "";
+    const levelIdx = levelIdxById.has(levelId) ? levelIdxById.get(levelId) : 0;
+    if (!levelIdxById.has(levelId) && levelId) {
+      warnings.push(`Feature ${feature.id || "(no id)"} referenced missing level_id ${levelId}`);
+    }
+
+    const catFallback =
+      kind === "fixture" ? FIXTURE_TYPES[0].cat : kind === "section" ? SECTION_TYPES[0].cat : "unspecified";
+
+    const item = {
+      id: feature.id || uid(),
+      kind,
+      cat: props.category || catFallback,
+      name: firstString(props.name) || "",
+      directoryId: props.directory_id || "",
+      x,
+      y,
+      w,
+      h,
+    };
+
+    if (kind === "unit") {
+      item.accessibility = props.accessibility || null;
+    }
+
+    if (kind === "fixture") {
+      item.templateName = "rect";
+      item.polygonPoints = pxPts.map(([px, py]) => [
+        w > 0 ? (px - minX) / w - 0.5 : 0,
+        h > 0 ? (py - minY) / h - 0.5 : 0,
+      ]);
+    }
+
+    levels[levelIdx].items.push(item);
+  };
+
+  unitGJ.features.forEach((f) => pushFeature(f, "unit"));
+  fixtureGJ.features.forEach((f) => pushFeature(f, "fixture"));
+  sectionGJ.features.forEach((f) => pushFeature(f, "section"));
+
+  const building = {
+    id: bf.id || uid(),
+    name: firstString(bp.name) || "Imported Building",
+    lat: String(centerLat),
+    lng: String(centerLng),
+    category: bp.category || "office",
+    directoryId: bp.directory_id || "",
+    levels,
+  };
+
+  return { building, warnings, clampedCount };
+}
+
 // ═══════════════════════════════════════════════════════════════════
 export default function IMDFBuilder() {
   const [buildings, setBuildings] = useState([mkBldg()]);
@@ -222,7 +479,9 @@ export default function IMDFBuilder() {
   const [dragging, setDragging] = useState(null);
   const [resizing, setResizing] = useState(null);
   const [exportStatus, setExportStatus] = useState(null);
+  const [importStatus, setImportStatus] = useState(null);
   const canvasRef = useRef(null);
+  const importInputRef = useRef(null);
 
   const bldg = buildings[bi];
   const levels = bldg?.levels || [];
@@ -399,6 +658,43 @@ export default function IMDFBuilder() {
     const rt = getItemType(cat);
     const kind = rt.kind || "unit";
     setDragging({ fromPalette: true, cat, kind, offX: rt.w / 2, offY: rt.h / 2 });
+  };
+
+  const onImportFileChange = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+
+    try {
+      setImportStatus(`Importing ${file.name}...`);
+      const fileMap = await readImportFileMap(file);
+      const { building, warnings, clampedCount } = parseBuildingFromImdf(fileMap);
+
+      let newBi = 0;
+      setBuildings((prev) => {
+        newBi = prev.length;
+        return [...prev, building];
+      });
+
+      setBi(newBi);
+      setLi(0);
+      setSelected(null);
+      setStep(1);
+
+      const itemCount = building.levels.reduce((sum, lv) => sum + lv.items.length, 0);
+      const warnParts = [];
+      if (clampedCount > 0) warnParts.push(`${clampedCount} clamped`);
+      if (warnings.length > 0) warnParts.push(`${warnings.length} level warnings`);
+      const warnText = warnParts.length ? ` (${warnParts.join(", ")})` : "";
+
+      setImportStatus(
+        `✓ Imported ${building.name || "building"}: ${building.levels.length} floor${building.levels.length !== 1 ? "s" : ""}, ${itemCount} item${itemCount !== 1 ? "s" : ""}${warnText}`
+      );
+      setTimeout(() => setImportStatus(null), 7000);
+    } catch (err) {
+      setImportStatus(`✕ Import failed: ${err?.message || "Unknown error"}`);
+      setTimeout(() => setImportStatus(null), 8000);
+    }
   };
 
   // ── IMDF Export ──────────────────────────────────────────────────
@@ -730,11 +1026,41 @@ export default function IMDFBuilder() {
           IMDF Floor Plan Builder
         </span>
         <div style={{ flex: 1 }} />
-        {exportStatus && (
-          <span style={{ fontSize: 12, color: "#10b981", fontWeight: 600 }}>
-            {exportStatus}
+        {(importStatus || exportStatus) && (
+          <span
+            style={{
+              fontSize: 12,
+              color: importStatus?.startsWith("✕") ? "#f87171" : "#10b981",
+              fontWeight: 600,
+              maxWidth: 420,
+              textOverflow: "ellipsis",
+              overflow: "hidden",
+              whiteSpace: "nowrap",
+            }}
+            title={importStatus || exportStatus || ""}
+          >
+            {importStatus || exportStatus}
           </span>
         )}
+        <input
+          ref={importInputRef}
+          type="file"
+          accept=".zip,.json,application/zip,application/json"
+          onChange={onImportFileChange}
+          style={{ display: "none" }}
+        />
+        <button
+          onClick={() => importInputRef.current?.click()}
+          style={{
+            ...chip,
+            border: "1px solid #334155",
+            color: "#cbd5e1",
+            background: "rgba(15,23,42,0.7)",
+            marginRight: 8,
+          }}
+        >
+          ↑ Import ZIP/JSON
+        </button>
         <div style={{ display: "flex", gap: 2 }}>
           {["Setup", "Floor Editor", "Export"].map((s, i) => (
             <button
@@ -1069,6 +1395,12 @@ export default function IMDFBuilder() {
             </button>
             <button style={pBtn} onClick={() => setStep(1)}>
               Open Floor Editor →
+            </button>
+            <button
+              style={{ ...sBtn, marginTop: 10, width: "100%" }}
+              onClick={() => importInputRef.current?.click()}
+            >
+              ↑ Import Existing IMDF ZIP/JSON
             </button>
           </div>
         </div>
@@ -1943,6 +2275,12 @@ export default function IMDFBuilder() {
               onClick={() => setStep(1)}
             >
               ← Back to Editor
+            </button>
+            <button
+              style={{ ...sBtn, marginTop: 8, width: "100%" }}
+              onClick={() => importInputRef.current?.click()}
+            >
+              ↑ Import Edited IMDF ZIP/JSON
             </button>
           </div>
         </div>
